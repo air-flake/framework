@@ -1,0 +1,143 @@
+from string import ascii_lowercase, digits
+from enum import StrEnum
+
+class Dependency:
+    class Ver(StrEnum): #helper class
+        BELOW = "<"
+        AT_MOST = "<="
+        EQUALS = "=="
+        AT_LEAST = ">="
+        ABOVE = ">"
+
+    def __init__(self, pluginId: str):
+        self.pluginId: str = pluginId
+        self.pluginVersion: list[int] = (0, 0, 0)
+        self.comparison: str = Dependency.Ver.ABOVE
+
+    def __call__(self, comparison: str, major: int, minor: int, patch: int) -> Dependency:
+        """
+        Set dependant's version requirements
+        
+        :param comparison (str): Expression to match version with (>, >=, ==, <=, <). Helpers available at Dependency.Ver.*;
+        :param major (int): MAJOR part of  semver
+        :param minor (int): MINOR part of  semver
+        :param patch (int): PATCH part of  semver 
+        """
+        if comparison not in [
+            Dependency.Ver.BELOW, Dependency.Ver.AT_MOST, Dependency.Ver.EQUALS, Dependency.Ver.AT_LEAST, Dependency.Ver.ABOVE ]:
+            raise ValueError("Unsupported comparison")
+        
+        if not isinstance(major+minor+patch, int): raise TypeError("Version parts are not integers")
+        
+        self.comparison = comparison
+        self.pluginVersion = (major, minor, patch)
+        return self
+
+
+
+
+class Manifest:
+    def __init__(self, ID: str) -> None:
+        """
+        Return in myManifest. ID, version and isEnabled are mandatory.
+
+        ## Usage:
+        ```
+            ...
+            def myManifest(self) -> Manifest:
+                return Manifest("myplugin").version(0, 0, 1) \\
+                    .enabled(True)
+        ```
+    
+        :param ID (str): Lowercase string (a-z;0-9). Used for querying/lookup of your plugin, make sure the ID doesn't conflict with any other plugins. (3-48 characters)
+        """
+        if not isinstance(ID, str): raise TypeError("ID is not a string")
+        if len(ID) < 3 or len(ID) > 48: raise ValueError("Unsupported ID length")
+        for char in ID:
+            if char not in ascii_lowercase+digits: raise ValueError("ID contains unsupported characters (a-z, 0-9 allowed)")
+
+
+        #identification
+        self.__id: str = ID #unique, user-defined, for looking up/querying plugins (e.g. "http", "auth")
+        self.__version: tuple[int] = None #semver (major.minor.patch)
+        #TODO: make sure version set to None interupts boot sequence
+        self.__displayName: str = None 
+
+        #credits
+        self.__authors: list[str] = []
+        self.__website: str = None
+
+        #framework
+        self.__isEnabled: bool | None = None
+        #TODO: make sure to interupt boot if set to None
+        self.__dependsOn: list[Dependency] = [] #list of plugin IDs
+
+    def getId(self) -> str: return self.__id
+
+
+    def version(self, major: int, minor: int, patch: int) -> Manifest:
+        """
+        Sets plugin version in the manifest. Use semantic versioning
+
+        :param major (int): MAJOR version when you make incompatible API changes
+        :param minor (int): MINOR version when you add functionality in a backward compatible manner
+        :param patch (int): PATCH version when you make backward compatible bug fixes
+        """
+        if not isinstance(major+minor+patch, int): raise TypeError(f"Version parts are not integers")
+
+        self.__version = (major, minor, patch)
+        return self
+    
+    def getVersion(self) -> tuple[int] | None: return self.__version
+    def getVersionString(self) -> str:
+        major, minor, patch = self.__version
+        return f"{major}.{minor}.{patch}"
+
+
+    def displayName(self, name: str) -> Manifest:
+        """
+        Sets plugin's display name. Any non-empty string allowed (max length - 48)
+
+        :param name (str): New display name
+        """
+        if not isinstance(name, str): raise TypeError("Display name is not a string")
+        if len(name) == 0: raise ValueError("Display name is empty")
+        if len(name) > 48: raise ValueError("Unsupported display name length")
+
+        self.__displayName = name
+        return self
+    
+    def getDisplayName(self) -> str:
+        return self.__displayName or self.__id
+
+
+    def author(self, author: str) -> Manifest:
+        """
+        Adds a person to plugin's author list
+
+        :param author (str): Any non-empty string allowed (max length - 96)
+        """
+        if not isinstance(author, str): raise TypeError("Author name is not a string")
+        if len(author) == 0: raise ValueError("Author name is empty")
+        if len(author) > 96: raise ValueError("Unsupported author name length")
+
+        self.__authors.append(author)
+        return self
+    
+    def getAuthors(self) -> list[str]: return self.__authors
+
+
+    def website(self, url: str) -> Manifest:
+        """
+        Sets plugin's website URL.
+
+        :param url: Any string up to 256-char, starting with `https://`
+        """
+        if not isinstance(url, str): raise TypeError("Website URL is not a string")
+        if len(url) > 256: raise ValueError("Unsupported website URL length")
+        if not url.startswith("https://"): raise ValueError(f"Invalid website URL provided (only https accepted)")
+
+        self.__website = url
+        return self
+
+    #make isEnabled and dependsOn work
