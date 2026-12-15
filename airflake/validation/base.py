@@ -55,7 +55,7 @@ class Requirement(ABC):
         """Validates 'value' and returns a structured ValidationResult."""
 
     @abstractmethod
-    def to_openai_schema(self) -> dict[str, Any]:
+    def to_openapi_schema(self) -> dict[str, Any]:
         """Exports the rule as an OpenAPI 3.1 compatible JSON Schema dict."""
 
 

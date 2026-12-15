@@ -45,10 +45,10 @@ class ListOf(Requirement):
             result.merge(self.item_req.validate(item, f"{path}[{idx}]"))
         return result
 
-    def to_openai_schema(self) -> dict[str, Any]:
+    def to_openapi_schema(self) -> dict[str, Any]:
         schema: dict[str, Any] = {
             "type": "array",
-            "items": self.item_req.to_openai_schema(),
+            "items": self.item_req.to_openapi_schema(),
         }
         if self.min_items is not None:
             schema["minItems"] = self.min_items
@@ -91,11 +91,11 @@ class Nested(Requirement):
 
         return result
 
-    def to_openai_schema(self) -> dict[str, Any]:
+    def to_openapi_schema(self) -> dict[str, Any]:
         required = [k for k, req in self.fields.items() if not isinstance(req, Optional)]
         return {
             "type": "object",
-            "properties": {k: req.to_openai_schema() for k, req in self.fields.items()},
+            "properties": {k: req.to_openapi_schema() for k, req in self.fields.items()},
             "required": required,
             "additionalProperties": self.allow_extra,
         }

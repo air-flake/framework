@@ -17,14 +17,14 @@ class Optional(Requirement):
             return ValidationResult.ok()
         return self.inner.validate(value, path)
 
-    def to_openai_schema(self) -> dict[str, Any]:
-        schema = self.inner.to_openai_schema()
+    def to_openapi_schema(self) -> dict[str, Any]:
+        schema = self.inner.to_openapi_schema()
         schema["nullable"] = True
         return schema
 
 
 class TypeOf(Requirement):
-    _OPENAI_TYPES: dict[type, dict[str, Any]] = {
+    _OPENAPI_TYPES: dict[type, dict[str, Any]] = {
         str: {"type": "string"},
         int: {"type": "integer"},
         float: {"type": "number"},
@@ -53,8 +53,8 @@ class TypeOf(Requirement):
             expected=expected_names,
         )
 
-    def to_openai_schema(self) -> dict[str, Any]:
-        schemas = [self._OPENAI_TYPES.get(t, {}) for t in self.types]
+    def to_openapi_schema(self) -> dict[str, Any]:
+        schemas = [self._OPENAPI_TYPES.get(t, {}) for t in self.types]
         return schemas[0] if len(schemas) == 1 else {"anyOf": schemas}
 
 
@@ -72,7 +72,7 @@ class ExactMatch(Requirement):
             )
         return ValidationResult.ok()
 
-    def to_openai_schema(self) -> dict[str, Any]:
+    def to_openapi_schema(self) -> dict[str, Any]:
         return {"enum": [self.expected]}
 
 
@@ -98,8 +98,8 @@ class AnyOf(Requirement):
             expected=expected_desc,
         )
 
-    def to_openai_schema(self) -> dict[str, Any]:
-        return {"anyOf": [opt.to_openai_schema() for opt in self.options]}
+    def to_openapi_schema(self) -> dict[str, Any]:
+        return {"anyOf": [opt.to_openapi_schema() for opt in self.options]}
 
 
 class RegExMatch(Requirement):
@@ -128,5 +128,5 @@ class RegExMatch(Requirement):
             )
         return ValidationResult.ok()
     
-    def to_openai_schema(self) -> dict[str, Any]:
+    def to_openapi_schema(self) -> dict[str, Any]:
         return {"type": "string", "pattern": self.regex.pattern}
