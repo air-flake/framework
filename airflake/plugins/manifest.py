@@ -1,4 +1,4 @@
-from string import ascii_lowercase, digits
+from string import ascii_lowercase, ascii_letters, digits
 from enum import StrEnum
 
 class Dependency:
@@ -53,28 +53,27 @@ class Dependency:
 class Manifest:
     def __init__(self, ID: str) -> None:
         """
-        Return in myManifest. ID, version and isEnabled are mandatory.
+        Return in myManifest. ID and version are mandatory.
 
         ## Usage:
         ```
             ...
             def myManifest(self) -> Manifest:
-                return Manifest("myplugin").version(0, 0, 1) \\
-                    .enabled(True)
+                return Manifest("myplugin") \\
+                    .version(0, 0, 1)
         ```
     
-        :param ID (str): Lowercase string (a-z;0-9). Used for querying/lookup of your plugin, make sure the ID doesn't conflict with any other plugins. (3-48 characters)
+        :param ID (str): Lowercase string (a-z0-9.); Used for querying/lookup of your plugin, make sure the ID doesn't conflict with any other plugins. (3-48 characters)
         """
         if not isinstance(ID, str): raise TypeError("ID is not a string")
         if len(ID) < 3 or len(ID) > 48: raise ValueError("Unsupported ID length")
         for char in ID:
-            if char not in ascii_lowercase+digits: raise ValueError("ID contains unsupported characters (a-z, 0-9 allowed)")
+            if char not in ascii_lowercase+digits+".": raise ValueError("ID contains unsupported characters (a-z, 0-9 and dots allowed)")
 
 
         #identification
         self.__id: str = ID #unique, user-defined, for looking up/querying plugins (e.g. "http", "auth")
         self.__version: tuple[int, int, int] | None = None #semver (major.minor.patch)
-        #TODO: make sure version set to None interupts boot sequence
         self.__displayName: str | None = None 
 
         #credits
@@ -82,13 +81,12 @@ class Manifest:
         self.__website: str | None = None
 
         #framework
-        self.__isEnabled: bool | None = None
-        #TODO: make sure to interupt boot if set to None
         self.__dependsOn: list[Dependency] = [] #list of plugin IDs
+        self.__sourceDir: str | None = None #dont create src dir if set to none
 
     def isValid(self) -> bool:
         """Whether the manifest is valid"""
-        return isinstance(self.__version, tuple) and isinstance(self.__isEnabled, bool)
+        return isinstance(self.__version, tuple)
 
     def getId(self) -> str: return self.__id
 
@@ -101,7 +99,8 @@ class Manifest:
         :param minor (int): MINOR version when you add functionality in a backward compatible manner
         :param patch (int): PATCH version when you make backward compatible bug fixes
         """
-        if not isinstance(major+minor+patch, int): raise TypeError(f"Version parts are not integers")
+        if not isinstance(major+minor+patch, int): raise TypeError("Version parts are not integers")
+        if major < 0 or minor < 0 or patch < 0: raise ValueError("Version parts can't be sub-zero integers")
 
         self.__version = (major, minor, patch)
         return self
@@ -130,11 +129,11 @@ class Manifest:
         return self.__displayName or self.__id
 
 
-    def author(self, *authors: str) -> Manifest:
+    def authors(self, *authors: str) -> Manifest:
         """
         Adds people to plugin's author list
 
-        :param *authors (tuple[str]): Any non-empty string allowed (max length - 96)
+        :param authors (str): Any non-empty string allowed (max length - 96)
         """
         for author in authors:
             if not isinstance(author, str): raise TypeError("Author name is not a string")
@@ -151,7 +150,7 @@ class Manifest:
         """
         Sets plugin's website URL.
 
-        :param url: Any string up to 256-char, starting with `https://`
+        :param url (str): Any string up to 256-char, starting with `https://`
         """
         if not isinstance(url, str): raise TypeError("Website URL is not a string")
         if len(url) > 256: raise ValueError("Unsupported website URL length")
@@ -162,22 +161,35 @@ class Manifest:
     def getWebsite(self) -> str | None:
         return self.__website
 
-
-    def enabled(self, state: bool) -> Manifest:
-        """
-        Sets the toggle
-        """
-        if not isinstance(state, bool): raise TypeError("State is not a boolean")
-        self.__isEnabled = state
-        return self
-    def isEnabled(self) -> bool | None:
-        return self.__isEnabled
-
-
     def dependencies(self, *deps: Dependency) -> Manifest:
+        """
+        Add dependencies your plugin needs
+
+        :param deps (Dependency): dependencies
+        """
         for dep in deps:
             if not isinstance(dep, Dependency): raise TypeError("Dependency is not of type 'Dependency'")
             self.__dependsOn.append(dep)
         return self
+    
     def getDependencies(self) -> list[Dependency]:
         return self.__dependsOn
+
+
+    def sourceDir(self, directoryName: str | None) -> Manifest:
+        """
+        Set your plugin's source directory, if your plugin runs any user-generated code. Set to None to disable
+
+        :param directoryName (str|None): Directory name (3-48 characters, a-zA-Z0-9 and _. allowed); Set to None to disable automatic creation
+        """
+        if not isinstance(directoryName, str) and directoryName != None: raise TypeError("Source directory name is not string or None")
+        if isinstance(directoryName, str):
+            if len(directoryName) > 48: raise ValueError("Unsupported source directory name length")
+            for char in directoryName:
+                if char not in ascii_letters+digits+"_.": raise ValueError("Source directory name contains unsupported characters")
+         
+        self.__sourceDir = directoryName
+        return self
+    
+    def getSourceDir(self) -> str | None:
+        return self.__sourceDir
