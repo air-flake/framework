@@ -4,13 +4,20 @@ if TYPE_CHECKING:
     from .manager import PluginManager
 
 from abc import ABC, abstractmethod
+from enum import IntEnum
 
 from .manifest import Manifest
 
+class CycleState(IntEnum):
+    INACTIVE = 0
+    STARTING = 1
+    ACTIVE = 2
+    STOPPING = -1
 
 class Plugin(ABC):
-    def __init__(self, manager: PluginManager) -> None:
-        self.manager: PluginManager = manager
+    def __init__(self, plugman: PluginManager) -> None:
+        self.plugman: PluginManager = plugman
+        self.state: int = CycleState.INACTIVE.value
 
     @abstractmethod
     def myManifest(self) -> Manifest:
@@ -36,7 +43,15 @@ class Plugin(ABC):
     def onReady(self) -> None:
         """
         **Called after all plugins are initialized.**\n
-        Use for opening ports, connections, or similar.
+        Use for opening ports, connections, starting threads or similar.
+        """
+        pass
+
+    @abstractmethod
+    def onExit(self) -> None:
+        """
+        **Called when the app is exiting**
+        Use for closing connections, stopping threads, etc.
         """
         pass
 
