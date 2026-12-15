@@ -11,8 +11,9 @@ class Dependency:
 
     def __init__(self, pluginId: str):
         self.pluginId: str = pluginId
-        self.pluginVersion: list[int] = (0, 0, 0)
+        self.pluginVersion: tuple[int, int, int] = (0, 0, 0)
         self.comparison: str = Dependency.Ver.ABOVE
+        self.startAfter: bool = False #whether the plugin has to start AFTER or BEFORE the origin plugin
 
     def __call__(self, comparison: str, major: int, minor: int, patch: int) -> Dependency:
         """
@@ -33,6 +34,19 @@ class Dependency:
         self.pluginVersion = (major, minor, patch)
         return self
 
+    def after(self, value: bool = True) -> Dependency:
+        """
+        Reverses the boot order for this dependency. Use when hooking into internals of other plugins.
+
+        When set to false:
+        > Dependency -> Your Plugin
+
+        When set to true:
+        > Your Plugin -> Dependency
+        """
+        if not isinstance(value, bool): raise TypeError
+        self.startAfter = value
+        return self
 
 
 
@@ -59,18 +73,22 @@ class Manifest:
 
         #identification
         self.__id: str = ID #unique, user-defined, for looking up/querying plugins (e.g. "http", "auth")
-        self.__version: tuple[int] = None #semver (major.minor.patch)
+        self.__version: tuple[int, int, int] | None = None #semver (major.minor.patch)
         #TODO: make sure version set to None interupts boot sequence
-        self.__displayName: str = None 
+        self.__displayName: str | None = None 
 
         #credits
         self.__authors: list[str] = []
-        self.__website: str = None
+        self.__website: str | None = None
 
         #framework
         self.__isEnabled: bool | None = None
         #TODO: make sure to interupt boot if set to None
         self.__dependsOn: list[Dependency] = [] #list of plugin IDs
+
+    def isValid(self) -> bool:
+        """Whether the manifest is valid"""
+        return isinstance(self.__version, tuple) and isinstance(self.__isEnabled, bool)
 
     def getId(self) -> str: return self.__id
 
@@ -88,8 +106,9 @@ class Manifest:
         self.__version = (major, minor, patch)
         return self
     
-    def getVersion(self) -> tuple[int] | None: return self.__version
+    def getVersion(self) -> tuple[int, int, int] | None: return self.__version
     def getVersionString(self) -> str:
+        if self.__version is None: raise ValueError("Version is not defined")
         major, minor, patch = self.__version
         return f"{major}.{minor}.{patch}"
 
@@ -111,17 +130,18 @@ class Manifest:
         return self.__displayName or self.__id
 
 
-    def author(self, author: str) -> Manifest:
+    def author(self, *authors: str) -> Manifest:
         """
-        Adds a person to plugin's author list
+        Adds people to plugin's author list
 
-        :param author (str): Any non-empty string allowed (max length - 96)
+        :param *authors (tuple[str]): Any non-empty string allowed (max length - 96)
         """
-        if not isinstance(author, str): raise TypeError("Author name is not a string")
-        if len(author) == 0: raise ValueError("Author name is empty")
-        if len(author) > 96: raise ValueError("Unsupported author name length")
+        for author in authors:
+            if not isinstance(author, str): raise TypeError("Author name is not a string")
+            if len(author) == 0: raise ValueError("Author name is empty")
+            if len(author) > 96: raise ValueError("Unsupported author name length")
 
-        self.__authors.append(author)
+            self.__authors.append(author)
         return self
     
     def getAuthors(self) -> list[str]: return self.__authors
@@ -139,5 +159,25 @@ class Manifest:
 
         self.__website = url
         return self
+    def getWebsite(self) -> str | None:
+        return self.__website
 
-    #make isEnabled and dependsOn work
+
+    def enabled(self, state: bool) -> Manifest:
+        """
+        Sets the toggle
+        """
+        if not isinstance(state, bool): raise TypeError("State is not a boolean")
+        self.__isEnabled = state
+        return self
+    def isEnabled(self) -> bool | None:
+        return self.__isEnabled
+
+
+    def dependencies(self, *deps: Dependency) -> Manifest:
+        for dep in deps:
+            if not isinstance(dep, Dependency): raise TypeError("Dependency is not of type 'Dependency'")
+            self.__dependsOn.append(dep)
+        return self
+    def getDependencies(self) -> list[Dependency]:
+        return self.__dependsOn

@@ -11,7 +11,7 @@ from .manifest import Manifest
 
 class Plugin(ABC):
     def __init__(self, manager: PluginManager) -> None:
-        self.manager = manager
+        self.manager: PluginManager = manager
 
     @abstractmethod
     def myManifest(self) -> Manifest:
