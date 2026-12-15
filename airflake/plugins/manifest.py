@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from string import ascii_lowercase, ascii_letters, digits
 from enum import StrEnum
 
