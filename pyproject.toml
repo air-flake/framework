@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "AirFlake"
+dynamic = ["version"]
+description = "A service management framework"
+license = {text = "MIT"}
+authors = [
+    {name = "Xellu", email = "xellu@catboys.cc"},
+    {name = "FluffyCZ"}
+]
+requires-python = ">=3.14"
+
+dependencies = [
+    "pytest"
+]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+    "Framework :: AsyncIO",
+    "Operating System :: OS Independent",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["airflake*", "flake_cli*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "airflake.__version__"}
+
+[project.scripts]
+af = "flake_cli.cli:main"
+airflake = "flake_cli.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/air-flake/framework"
