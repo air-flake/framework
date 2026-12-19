@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib
 import importlib.util
 import inspect
@@ -9,7 +10,11 @@ import signal
 import sys
 from collections import deque
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Callable
+
+from airflake.logging import Logger
+from airflake.secrets import SecretsManager, create_local_secrets
 
 from ..base import CycleState, Plugin
 from ..manifest import Dependency, Manifest
@@ -25,6 +30,15 @@ async def _invoke_hook(hook: Callable[[], Any]) -> None:
     result = hook()
     if inspect.isawaitable(result):
         await result
+
+
+def _split_plugin_spec(target: str) -> tuple[str, str]:
+    """Splits `module_or_path[:ClassName]` while preserving Windows drive prefixes (e.g. `C:`)."""
+    search_from = 2 if (len(target) >= 2 and target[1] == ":" and target[0].isalpha()) else 0
+    colon_idx = target.find(":", search_from)
+    if colon_idx == -1:
+        return target, ""
+    return target[:colon_idx], target[colon_idx + 1 :]
 
 
 def _compare_versions(
@@ -49,30 +63,57 @@ class PluginManager:
     def __init__(
         self,
         rootDir: str | os.PathLike[str],
-        settings: AirflakeSettings | None = None
+        settings: AirflakeSettings | None = None,
+        *,
+        secrets: SecretsManager | None = None,
+        logger: Logger | None = None,
     ) -> None:
         """
         :param rootDir: Path to the project's root directory.
         :param settings: Optional parsed AirflakeSettings (defaults to empty settings).
+        :param secrets: Optional SecretsManager (defaults to local `.env` + `os.environ` chain).
+        :param logger: Optional root Logger (defaults to `Logger.default()`).
         """
         self.paths: ProjectPaths = ProjectPaths.from_dir(rootDir)
         self.activeDirectory: str = str(self.paths.root)
         self.settings: AirflakeSettings = settings or AirflakeSettings()
 
+        self.secrets: SecretsManager = (
+            secrets
+            if secrets is not None
+            else create_local_secrets(
+                self.paths.root,
+                environment=self.settings.project.environment,
+            )
+        )
+        self.logger: Logger = logger if logger is not None else Logger.default()
+
         self.plugins: list[Plugin] = []
         self._by_id: dict[str, Plugin] = {}
         self._manifests: dict[str, Manifest] = {}
         self._boot_order: list[Plugin] = []
+        self._loaded_files: set[Path] = set()
         self._shared_services: dict[str, Any] = {}
+
+        self.provide_service("secrets", self.secrets)
+        self.provide_service("logger", self.logger)
 
         self.__state: int = CycleState.INACTIVE.value
         self._stop_event: asyncio.Event | None = None
 
     @classmethod
-    def from_toml(cls, target: str | os.PathLike[str] = ".") -> PluginManager:
+    def from_toml(
+        cls,
+        target: str | os.PathLike[str] = ".",
+        *,
+        secrets: SecretsManager | None = None,
+        logger: Logger | None = None,
+        auto_discover: bool | None = None,
+    ) -> PluginManager:
         """
-        Creates a PluginManager anchored to a project directory or an explicit 'airflake.toml'.
-        Automatically imports external plugins declared in '[plugins].external'.
+        Creates a PluginManager anchored to a project directory or an explicit `airflake.toml`.
+        Resolves `${VAR:-default}` TOML placeholders via `SecretsManager`, imports external
+        plugins from `[plugins].external`, and optionally auto-discovers `plugins/`.
         """
         target_path = Path(target).resolve()
         if target_path.is_dir():
@@ -82,11 +123,30 @@ class PluginManager:
             toml_path = target_path
             root_dir = toml_path.parent
 
-        settings = AirflakeSettings.from_toml(toml_path)
-        manager = cls(rootDir=root_dir, settings=settings)
+        if secrets is None:
+            initial_settings = AirflakeSettings.from_toml(toml_path)
+            bootstrap_secrets = create_local_secrets(root_dir)
+            resolved_env = str(bootstrap_secrets.interpolate(initial_settings.project.environment))
+            resolved_secrets = create_local_secrets(root_dir, environment=resolved_env)
+        else:
+            resolved_secrets = secrets
+
+        settings = AirflakeSettings.from_toml(toml_path, secrets=resolved_secrets)
+        manager = cls(
+            rootDir=root_dir,
+            settings=settings,
+            secrets=resolved_secrets,
+            logger=logger,
+        )
 
         for plugin_spec in settings.plugins.external:
             manager.import_plugin(plugin_spec)
+
+        should_discover = (
+            settings.plugins.auto_discover if auto_discover is None else auto_discover
+        )
+        if should_discover:
+            manager.discover_plugins()
 
         return manager
 
@@ -111,13 +171,29 @@ class PluginManager:
     def get_manifest(self, plugin_id: str) -> Manifest | None:
         return self._manifests.get(plugin_id)
 
-    # INTERNAL PLUGIN LOGIC
-    def register(self, pl: type[Plugin]) -> Plugin:
-        """
-        Register a plugin class into the PluginManager system.
+    # INTERNAL PLUGIN LOGIC --------
+    def _load_module_from_file(self, file_path: Path, *, prefix: str) -> ModuleType:
+        resolved = file_path.resolve()
+        digest = hashlib.sha1(str(resolved).encode("utf-8")).hexdigest()[:12]
+        mod_name = f"_airflake_{prefix}_{resolved.stem}_{digest}"
+        spec = importlib.util.spec_from_file_location(mod_name, resolved)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"Could not load module spec from {resolved}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(mod_name, None)
+            raise
+        return module
 
-        :param pl: Plugin subclass (not an instance)
-        """
+    def _register_class(
+        self,
+        pl: type[Plugin],
+        *,
+        skip_duplicate: bool = False,
+    ) -> Plugin | None:
         if not (isinstance(pl, type) and issubclass(pl, Plugin)) or pl is Plugin:
             raise TypeError(f"Expected a concrete Plugin subclass, got {pl!r}")
 
@@ -130,40 +206,56 @@ class PluginManager:
 
         plugin_id = manifest.getId()
         if plugin_id in self._by_id:
-            raise DependencyResolutionError(f"Duplicate plugin ID registered: '{plugin_id}")
+            if skip_duplicate:
+                self.logger.debug(f"Skipping duplicate plugin ID '{plugin_id}' during discovery.")
+                return None
+            raise DependencyResolutionError(f"Duplicate plugin ID registered: '{plugin_id}'")
+
+        instance.logger = self.logger.group(plugin_id, source=plugin_id)
 
         self.plugins.append(instance)
         self._by_id[plugin_id] = instance
         self._manifests[plugin_id] = manifest
+        self.logger.debug(f"Registered plugin '{plugin_id}' v{manifest.getVersionString()}")
 
         if self.__state == CycleState.ACTIVE.value:
             self._schedule_hot_start(instance)
 
         return instance
 
+    def register(self, pl: type[Plugin]) -> Plugin:
+        """
+        Register a plugin class into the PluginManager system.
+
+        :param pl: Plugin subclass (not an instance)
+        """
+        instance = self._register_class(pl, skip_duplicate=False)
+        assert instance is not None
+        return instance
+
     def import_plugin(self, target: str) -> Plugin:
         """
         Dynamically imports and registers an external plugin.
-        
-        Supported formats:|
-        - "package.module:PluginClass"
-        - "package.module" (auto-discovers the single concrete 'Plugin' subclass in the module)
-        - "./relative/path/to/plugin.py[:PluginClass]"
+
+        Supported formats:
+        - `"package.module:PluginClass"`
+        - `"package.module"` (auto-discovers the single concrete `Plugin` subclass in the module)
+        - `"./relative/path/to/plugin.py[:PluginClass]"`
+        - `"./relative/path/to/plugin_dir[:PluginClass]"` (expects `__init__.py`)
         """
         self._ensure_root_on_sys_path()
 
-        module_part, _, class_name = target.partition(":")
+        module_part, class_name = _split_plugin_spec(target)
+        loaded_file: Path | None = None
+
         if module_part.endswith(".py") or "/" in module_part or "\\" in module_part:
             file_path = self.paths.resolve(module_part)
+            if file_path.is_dir():
+                file_path = file_path / "__init__.py"
             if not file_path.is_file():
                 raise FileNotFoundError(f"External plugin file not found: {file_path}")
-            mod_name = f"_airflake_ext_{file_path.stem}_{abs(hash(file_path))}"
-            spec = importlib.util.spec_from_file_location(mod_name, file_path)
-            if spec is None or spec.loader is None:
-                raise ImportError(f"Could not load module spec from {file_path}")
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[mod_name] = module
-            spec.loader.exec_module(module)
+            loaded_file = file_path.resolve()
+            module = self._load_module_from_file(loaded_file, prefix="ext")
         else:
             module = importlib.import_module(module_part)
 
@@ -171,27 +263,79 @@ class PluginManager:
             plugin_cls = getattr(module, class_name, None)
             if plugin_cls is None:
                 raise ImportError(f"Plugin class '{class_name}' not found in '{module_part}'")
-            return self.register(plugin_cls)
+            instance = self.register(plugin_cls)
+            if loaded_file is not None:
+                self._loaded_files.add(loaded_file)
+            return instance
 
         candidates = [
             obj
             for obj in vars(module).values()
             if isinstance(obj, type)
             and issubclass(obj, Plugin)
-            and obj is not Plugin 
+            and obj is not Plugin
+            and not inspect.isabstract(obj)
             and obj.__module__ == module.__name__
         ]
         if len(candidates) != 1:
             raise ImportError(
                 f"Expected exactly 1 concrete Plugin subclass in '{module_part}', found {len(candidates)}. "
-                f"Specify ':ClassName' explicitly."
+                "Specify ':ClassName' explicitly."
             )
-        return self.register(candidates[0])
+        instance = self.register(candidates[0])
+        if loaded_file is not None:
+            self._loaded_files.add(loaded_file)
+        return instance
+
+    def discover_plugins(self, directory: str = "plugins") -> list[Plugin]:
+        """
+        Automatically scans `directory` (relative to project root) for `.py` files
+        and packages (`__init__.py`), registering every new concrete `Plugin` subclass found.
+        Skips entries starting with `.` or `_`, abstract subclasses, helper modules,
+        and already-loaded plugin files or IDs.
+        """
+        plugins_dir = self.paths.resolve(directory)
+        if not plugins_dir.is_dir():
+            return []
+
+        self._ensure_root_on_sys_path()
+        registered: list[Plugin] = []
+
+        for entry in sorted(plugins_dir.iterdir(), key=lambda p: p.name):
+            if entry.name.startswith((".", "_")):
+                continue
+
+            if entry.is_file() and entry.suffix == ".py":
+                target_file = entry.resolve()
+            elif entry.is_dir() and (entry / "__init__.py").is_file():
+                target_file = (entry / "__init__.py").resolve()
+            else:
+                continue
+
+            if target_file in self._loaded_files:
+                continue
+
+            module = self._load_module_from_file(target_file, prefix="disc")
+            self._loaded_files.add(target_file)
+
+            for obj in vars(module).values():
+                if (
+                    isinstance(obj, type)
+                    and issubclass(obj, Plugin)
+                    and obj is not Plugin
+                    and not inspect.isabstract(obj)
+                    and obj.__module__ == module.__name__
+                ):
+                    instance = self._register_class(obj, skip_duplicate=True)
+                    if instance is not None:
+                        registered.append(instance)
+
+        return registered
 
     def resolve(self) -> list[Plugin]:
         """
         Validates dependency versions and computes deterministic startup order
-        using Kahn's topological sort algorithm (honoring 'Dependency.startAfter').
+        using Kahn's topological sort algorithm (honoring `Dependency.startAfter`).
         """
         in_degree: dict[str, int] = {pid: 0 for pid in self._by_id}
         edges: dict[str, list[str]] = {pid: [] for pid in self._by_id}
@@ -208,7 +352,7 @@ class PluginManager:
 
                 target_manifest = self._manifests[target_id]
                 target_ver = target_manifest.getVersion()
-                assert target_ver is not None # guaranteed by Manifest.isValid()
+                assert target_ver is not None  # guaranteed by Manifest.isValid()
 
                 if not _compare_versions(target_ver, dep.comparison, dep.pluginVersion):
                     req_ver = ".".join(map(str, dep.pluginVersion))
@@ -274,10 +418,9 @@ class PluginManager:
         if root_str not in sys.path:
             sys.path.insert(0, root_str)
 
-
-    # PUBLIC PLUGIN API
+    # PUBLIC PLUGIN API -----------
     async def install(self) -> None:
-        """Creates declared plugin source directories and executes 'onInstall()' in boot order."""
+        """Creates declared plugin source directories and executes `onInstall()` in boot order."""
         ordered = self.resolve()
         for pl in ordered:
             src_dir = pl.myManifest().getSourceDir()
@@ -288,7 +431,7 @@ class PluginManager:
     async def start(self) -> None:
         """
         Asynchronously resolves dependencies and boots all registered plugins
-        ('onStart' -> 'onReady' in topological order).
+        (`onStart` -> `onReady` in topological order).
         """
         if self.__state != CycleState.INACTIVE.value:
             raise RuntimeError("Unable to start application as it is already busy.")
@@ -321,7 +464,7 @@ class PluginManager:
             raise
 
     async def stop(self) -> None:
-        """Gracefully stops all active plugins in reverse boot order ('onExit')."""
+        """Gracefully stops all active plugins in reverse boot order (`onExit`)."""
         if self.__state == CycleState.INACTIVE.value:
             return
 
@@ -341,7 +484,7 @@ class PluginManager:
         await self._start_plugin(pl)
 
     def shutdown(self) -> None:
-        """Signals a blocking 'run()' loop to begin graceful shutdown."""
+        """Signals a blocking `run()` loop to begin graceful shutdown."""
         if self._stop_event is not None:
             self._stop_event.set()
 
@@ -382,6 +525,7 @@ class PluginManager:
 
     async def __aexit__(self, *_: Any) -> None:
         await self.stop()
+
 
 __all__ = [
     "AirflakeSettings",

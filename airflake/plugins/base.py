@@ -1,10 +1,12 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, Coroutine, Any
 if TYPE_CHECKING:
+    from airflake.logging import Logger
     from .manager import PluginManager
 
 from abc import ABC, abstractmethod
 from enum import IntEnum
+from collections.abc import Awaitable
 
 from .manifest import Manifest
 
@@ -17,6 +19,7 @@ class CycleState(IntEnum):
 class Plugin(ABC):
     def __init__(self, plugman: PluginManager) -> None:
         self.plugman: PluginManager = plugman
+        self.logger: Logger = plugman.logger
         self.state: int = CycleState.INACTIVE.value
 
     @abstractmethod
@@ -24,7 +27,7 @@ class Plugin(ABC):
         pass
 
     @abstractmethod
-    def onInstall(self) -> None | Coroutine[Any, Any, None]:
+    def onInstall(self) -> Awaitable[None] | None:
         """
         **Called in the installation/repair phase, usually from CLI input.**\n
         Use for creating configuration files and creating directories,
@@ -32,7 +35,7 @@ class Plugin(ABC):
         pass
 
     @abstractmethod
-    def onStart(self) -> None | Coroutine[Any, Any, None]:
+    def onStart(self) -> Awaitable[None] | None:
         """
         **Called in the starting phase, before the plugins are ready to initialize.**\n
         Use for hooking in dependencies or preparing connections.
@@ -40,7 +43,7 @@ class Plugin(ABC):
         pass
 
     @abstractmethod
-    def onReady(self) -> None | Coroutine[Any, Any, None]:
+    def onReady(self) -> Awaitable[None] | None:
         """
         **Called after all plugins are initialized.**\n
         Use for opening ports, connections, starting threads or similar.
@@ -48,7 +51,7 @@ class Plugin(ABC):
         pass
 
     @abstractmethod
-    def onExit(self) -> None | Coroutine[Any, Any, None]:
+    def onExit(self) -> Awaitable[None] | None:
         """
         **Called when the app is exiting**
         Use for closing connections, stopping threads, etc.

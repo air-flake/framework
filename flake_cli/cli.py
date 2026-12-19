@@ -4,7 +4,7 @@ import argparse
 import sys
 from typing import Callable, Sequence
 
-from .commands import create, deploy, plugin, run, setup
+from .commands import check, create, deploy, plugin, run, setup
 from .project import CliError
 
 Handler = Callable[[argparse.Namespace], int]
@@ -13,12 +13,13 @@ Handler = Callable[[argparse.Namespace], int]
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="airflake",
-        description="Airflake CLI - create, setup, run, manage plugins, and deploy projects.",
+        description="Airflake CLI — create, setup, check, run, manage plugins, and deploy projects.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     create.register_parser(subparsers)
     setup.register_parser(subparsers)
+    check.register_parser(subparsers)
     run.register_parser(subparsers)
     plugin.register_parser(subparsers)
     deploy.register_parser(subparsers)
