@@ -1,51 +1,108 @@
 from airflake.plugins.manager import PluginManager
 
 from ..plugins import Plugin, Manifest
-from .bridge import ws_bridge
+from ..secrets import SecretProvider
+
+from .bridge import WebSocketBridge
+from .index import serve_panel
+from .models import (
+    Tab,
+    Page,
+    PageScreen,
+
+    Text,
+    Button,
+
+    TextColor,
+    BackgroundColor,
+    Preset,
+    TextSize,
+    TextStyle
+)
 
 from contextlib import asynccontextmanager
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
 
+import asyncio
+import uvicorn
 from dataclasses import dataclass, field
 
 @dataclass
 class WebPanelSettings:
-    port: int = 0
+    host: str = "127.0.0.1"
+    port: int = 9090
+
+class WebPanelSecrets(SecretProvider):
+    def __init__(self) -> None:
+        super().__init__()
 
 class WebPanel(Plugin):
     def __init__(self, plugman: PluginManager) -> None:
         super().__init__(plugman)
         self.config: WebPanelSettings = self.plugman.settings.load_plugin_config(
-            "af.panel", WebPanelSettings
+            "af.wcp", WebPanelSettings
         )
 
+        self._tabs: list[Tab] = []
+
     def myManifest(self) -> Manifest:
-        return Manifest("webpanel").version(1, 0, 0) \
+        return Manifest("af.wcp").version(1, 0, 0) \
             .displayName("Web Control Panel") \
 
     @asynccontextmanager
-    async def lifecycle(self, app):
-        print("app listening on: port")
+    async def lifespan(self, app):
+        self.logger.info(f"Started WCP on  {self.config.host}:{self.config.port}")
         yield
+        self.logger.info("WCP exited")
 
     async def onInstall(self) -> None:
         self.config = self.plugman.settings.ensure_plugin_config(
-            "af.panel", WebPanelSettings()
+            "af.wcp", WebPanelSettings()
         )
 
     async def onStart(self) -> None:
+        # self.logger.info("started plugin")
         self.app: Starlette = Starlette(
             debug = True,
             routes = [
-                # Route("/"),
-                WebSocketRoute("/ws", ws_bridge)
-            ]
+                Route("/", serve_panel),
+                WebSocketRoute("/ws", WebSocketBridge(self).handler)
+            ],
+            lifespan=self.lifespan
         )
 
     async def onReady(self) -> None:
-        pass
+        config = uvicorn.Config(self.app, self.config.host, self.config.port, log_config=None)
+        
+        self.server: uvicorn.Server = uvicorn.Server(config)
+        self.serverTask = asyncio.create_task(self.server.serve())
 
     async def onExit(self) -> None:
-        pass
+        if hasattr(self, "server"):
+            self.server.should_exit = True
+            await self.serverTask
+
+
+    #public api
+    async def registerTab(self, tab: Tab):
+        self._tabs.append(tab)
+
+
+__all__ = [
+    "WebPanel",
+
+    "Tab",
+    "Page",
+    "PageScreen",
+
+    "Text",
+    "Button",
+
+    "TextColor",
+    "BackgroundColor",
+    "Preset",
+    "TextSize",
+    "TextStyle"
+]
