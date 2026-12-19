@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Coroutine, Any
 if TYPE_CHECKING:
     from .manager import PluginManager
 
@@ -24,7 +24,7 @@ class Plugin(ABC):
         pass
 
     @abstractmethod
-    def onInstall(self) -> None:
+    def onInstall(self) -> None | Coroutine[Any, Any, None]:
         """
         **Called in the installation/repair phase, usually from CLI input.**\n
         Use for creating configuration files and creating directories,
@@ -32,7 +32,7 @@ class Plugin(ABC):
         pass
 
     @abstractmethod
-    def onStart(self) -> None:
+    def onStart(self) -> None | Coroutine[Any, Any, None]:
         """
         **Called in the starting phase, before the plugins are ready to initialize.**\n
         Use for hooking in dependencies or preparing connections.
@@ -40,7 +40,7 @@ class Plugin(ABC):
         pass
 
     @abstractmethod
-    def onReady(self) -> None:
+    def onReady(self) -> None | Coroutine[Any, Any, None]:
         """
         **Called after all plugins are initialized.**\n
         Use for opening ports, connections, starting threads or similar.
@@ -48,7 +48,7 @@ class Plugin(ABC):
         pass
 
     @abstractmethod
-    def onExit(self) -> None:
+    def onExit(self) -> None | Coroutine[Any, Any, None]:
         """
         **Called when the app is exiting**
         Use for closing connections, stopping threads, etc.
