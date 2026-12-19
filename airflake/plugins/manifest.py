@@ -30,7 +30,10 @@ class Dependency:
             Dependency.Ver.BELOW, Dependency.Ver.AT_MOST, Dependency.Ver.EQUALS, Dependency.Ver.AT_LEAST, Dependency.Ver.ABOVE ]:
             raise ValueError("Unsupported comparison")
         
-        if not isinstance(major+minor+patch, int): raise TypeError("Version parts are not integers")
+        if any(isinstance(x, bool) or not isinstance(x, int) for x in (major, minor, patch)):
+            raise TypeError("Version parts are not integers")
+        if major < 0 or minor < 0 or patch < 0:
+            raise ValueError("Version parts can't be sub-zero integers")
         
         self.comparison = comparison
         self.pluginVersion = (major, minor, patch)
@@ -71,6 +74,8 @@ class Manifest:
         if len(ID) < 3 or len(ID) > 48: raise ValueError("Unsupported ID length")
         for char in ID:
             if char not in ascii_lowercase+digits+".": raise ValueError("ID contains unsupported characters (a-z, 0-9 and dots allowed)")
+        if ID.startswith(".") or ID.endswith(".") or ".." in ID:
+            raise ValueError("ID cannot start/end with '.' or contain '..'")
 
 
         #identification
@@ -101,7 +106,8 @@ class Manifest:
         :param minor (int): MINOR version when you add functionality in a backward compatible manner
         :param patch (int): PATCH version when you make backward compatible bug fixes
         """
-        if not isinstance(major+minor+patch, int): raise TypeError("Version parts are not integers")
+        if any(isinstance(x, bool) or not isinstance(x, int) for x in (major, minor, patch)):
+            raise TypeError("Version parts are not integers")
         if major < 0 or minor < 0 or patch < 0: raise ValueError("Version parts can't be sub-zero integers")
 
         self.__version = (major, minor, patch)
@@ -186,7 +192,7 @@ class Manifest:
         """
         if not isinstance(directoryName, str) and directoryName != None: raise TypeError("Source directory name is not string or None")
         if isinstance(directoryName, str):
-            if len(directoryName) > 48: raise ValueError("Unsupported source directory name length")
+            if len(directoryName) < 3 or len(directoryName) > 48: raise ValueError("Unsupported source directory name length")
             for char in directoryName:
                 if char not in ascii_letters+digits+"_.": raise ValueError("Source directory name contains unsupported characters")
          
