@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
+    from airflake.logging import Logger
     from .manager import PluginManager
 
 from abc import ABC, abstractmethod
@@ -17,6 +18,7 @@ class CycleState(IntEnum):
 class Plugin(ABC):
     def __init__(self, plugman: PluginManager) -> None:
         self.plugman: PluginManager = plugman
+        self.logger: Logger = plugman.logger
         self.state: int = CycleState.INACTIVE.value
 
     @abstractmethod

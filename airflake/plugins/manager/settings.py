@@ -4,7 +4,10 @@ import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from airflake.secrets import SecretsManager
 
 
 class ConfigError(Exception):
@@ -48,6 +51,7 @@ class ProjectSettings:
 class PluginSettings:
     enabled: list[str] = field(default_factory=list)
     external: list[str] = field(default_factory=list)
+    auto_discover: bool = False
 
 
 @dataclass(slots=True)
@@ -57,7 +61,12 @@ class AirflakeSettings:
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_toml(cls, path: str | os.PathLike[str]) -> AirflakeSettings:
+    def from_toml(
+        cls,
+        path: str | os.PathLike[str],
+        *,
+        secrets: SecretsManager | None = None,
+    ) -> AirflakeSettings:
         config_path = Path(path).resolve()
         if not config_path.is_file():
             raise ConfigError(f"Configuration file not found: {config_path}")
@@ -66,6 +75,12 @@ class AirflakeSettings:
             raw: dict[str, Any] = tomllib.loads(config_path.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as exc:
             raise ConfigError(f"Failed to parse {config_path}: {exc}") from exc
+
+        if secrets is not None:
+            interpolated = secrets.interpolate(raw)
+            if not isinstance(interpolated, dict):
+                raise ConfigError(f"Interpolated configuration from {config_path} must be a mapping.")
+            raw = interpolated
 
         return cls.from_dict(raw)
 
@@ -84,6 +99,7 @@ class AirflakeSettings:
             plugins=PluginSettings(
                 enabled=list(plugins_raw.get("enabled", [])),
                 external=list(plugins_raw.get("external", [])),
+                auto_discover=bool(plugins_raw.get("auto_discover", False)),
             ),
             raw=data,
         )
