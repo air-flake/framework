@@ -31,6 +31,13 @@ from dataclasses import dataclass, field
 
 @dataclass
 class WebPanelSettings:
+    """
+    Web panel configuration, stored as the `af.wcp` plugin config.
+
+    Attributes:
+        host: Address the panel's HTTP/WebSocket server binds to.
+        port: Port the panel is served on.
+    """
     host: str = "127.0.0.1"
     port: int = 9090
 
@@ -39,6 +46,16 @@ class WebPanelSecrets(SecretProvider):
         super().__init__()
 
 class WebPanel(Plugin):
+    """
+    The Web Control Panel plugin (`af.wcp`).
+
+    Serves a browser UI where other plugins can show their own tabs. To add a
+    tab, depend on `af.wcp`, then register a `Tab` once the plugin has started:
+
+        def onStart(self) -> None:
+            self.wcp: WebPanel = self.plugman.get_plugin("af.wcp")
+            self.wcp.registerTab(Tab(self, "Counter", CounterPage))
+    """
     def __init__(self, plugman: PluginManager) -> None:
         super().__init__(plugman)
         self.config: WebPanelSettings = self.plugman.settings.load_plugin_config(
@@ -86,7 +103,13 @@ class WebPanel(Plugin):
 
 
     #public api
-    async def registerTab(self, tab: Tab):
+    def registerTab(self, tab: Tab):
+        """
+        Adds a tab to the panel's sidebar. Tabs appear in registration order.
+
+        Args:
+            tab: The tab to show.
+        """
         self._tabs.append(tab)
 
 

@@ -1,6 +1,24 @@
+"""
+Styling attributes for web panel elements.
+
+Each member's value is a Tailwind / Skeleton CSS class. Pass members
+positionally to an element to apply them:
+
+    Text("Hi", TextColor.PRIMARY, TextStyle.BOLD)
+
+Color variants: the plain name (e.g. `PRIMARY`) is the 500 shade in both
+themes. `_LIGHT` is lighter in light mode and darker in dark mode (300/700),
+and `_DARK` is the reverse (700/300).
+
+Values must also be listed in the frontend's class safelist
+(`PRELOAD_ATTR_NAMES` in `webpanel/src/routes/+layout.svelte`), or their CSS
+will not be built.
+"""
+
 from enum import StrEnum
 
 class TextColor(StrEnum):
+    """Text color."""
     PRIMARY = "text-primary-500"
     PRIMARY_LIGHT = "text-primary-300-700"
     PRIMARY_DARK = "text-primary-700-300"
@@ -24,6 +42,7 @@ class TextColor(StrEnum):
     SURFACE_DARK = "text-surface-700-300"
 
 class BackgroundColor(StrEnum):
+    """Background color."""
     PRIMARY = "bg-primary-500"
     PRIMARY_LIGHT = "bg-primary-300-700"
     PRIMARY_DARK = "bg-primary-700-300"
@@ -47,6 +66,10 @@ class BackgroundColor(StrEnum):
     SURFACE_DARK = "bg-surface-700-300"
 
 class Preset(StrEnum):
+    """
+    Filled color preset (background plus a matching, readable text color).
+    Sets a `Button`'s color, or a `Card`'s background.
+    """
     PRIMARY = "preset-filled-primary-500"
     PRIMARY_LIGHT = "preset-filled-primary-300-700"
     PRIMARY_DARK = "preset-filled-primary-700-300"
@@ -70,14 +93,17 @@ class Preset(StrEnum):
     SURFACE_DARK = "preset-filled-surface-700-300"
 
 class TextSize(StrEnum):
+    """Font size. Without one, text uses the base size."""
     XS = "text-xs"
     SM = "text-sm"
     LG = "text-lg"
     XL = "text-xl"
     XL2 = "text-2xl"
     XL3 = "text-3xl"
+    XL9 = "text-9xl"
 
 class TextStyle(StrEnum):
+    """Font weight and decoration. Several can be combined."""
     BOLD = "font-bold"
     BLACK = "font-black"
     SEMI_BOLD = "font-semibold"
@@ -86,10 +112,70 @@ class TextStyle(StrEnum):
     UNDERLINED = "underline"
     ITALIC = "italic"
 
+# layout (containers)
+class Gap(StrEnum):
+    """Space between a container's children (0 / 0.25 / 0.5 / 1 / 1.5 / 2 rem)."""
+    NONE = "gap-0"
+    XS = "gap-1"
+    SM = "gap-2"
+    MD = "gap-4"
+    LG = "gap-6"
+    XL = "gap-8"
+
+class Padding(StrEnum):
+    """Inner spacing on all sides of a container (0 / 0.25 / 0.5 / 1 / 1.5 / 2 rem)."""
+    NONE = "p-0"
+    XS = "p-1"
+    SM = "p-2"
+    MD = "p-4"
+    LG = "p-6"
+    XL = "p-8"
+
+class Align(StrEnum):
+    """
+    How a container's children line up across its direction: vertically in a
+    `GroupRow`, horizontally in a `GroupCol` or `Card`.
+    """
+    START = "items-start"
+    CENTER = "items-center"
+    END = "items-end"
+    STRETCH = "items-stretch"
+    BASELINE = "items-baseline"
+
+class Justify(StrEnum):
+    """
+    How a container's children are spread along its direction: horizontally in
+    a `GroupRow`, vertically in a `GroupCol` or `Card`.
+    """
+    START = "justify-start"
+    CENTER = "justify-center"
+    END = "justify-end"
+    BETWEEN = "justify-between"
+    AROUND = "justify-around"
+    EVENLY = "justify-evenly"
+
+class Flex(StrEnum):
+    """
+    Sizing and wrapping for containers.
+
+    `WRAP`: wraps children onto new lines when they don't fit.
+    `GROW`: makes this container fill the remaining space in its parent group.
+    `FULL_WIDTH`: makes this container as wide as its parent.
+    """
+    WRAP = "flex-wrap"
+    GROW = "grow"          # fill remaining space inside a parent group
+    FULL_WIDTH = "w-full"
+
 __all__ = [
     "TextColor",
     "BackgroundColor",
     "Preset",
     "TextSize",
-    "TextStyle"
+    "TextStyle",
+
+    "Gap",
+    "Padding",
+    "Align",
+    "Justify",
+    "Flex"
 ]

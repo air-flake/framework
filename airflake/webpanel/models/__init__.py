@@ -6,7 +6,12 @@ from .base import (
 
 from .elements import (
     Text,
-    Button
+    Button,
+    Input,
+
+    Card,
+    GroupRow,
+    GroupCol
 )
 
 from .attributes import (
@@ -14,7 +19,13 @@ from .attributes import (
     BackgroundColor,
     Preset,
     TextSize,
-    TextStyle
+    TextStyle,
+
+    Gap,
+    Padding,
+    Align,
+    Justify,
+    Flex
 )
 
 __all__ = [
@@ -24,10 +35,21 @@ __all__ = [
 
     "Text",
     "Button",
+    "Input",
+
+    "Card",
+    "GroupRow",
+    "GroupCol",
 
     "TextColor",
     "BackgroundColor",
     "Preset",
     "TextSize",
-    "TextStyle"
+    "TextStyle",
+
+    "Gap",
+    "Padding",
+    "Align",
+    "Justify",
+    "Flex"
 ]

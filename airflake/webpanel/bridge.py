@@ -4,7 +4,8 @@ if TYPE_CHECKING:
     from . import WebPanel
 
 from .ext import randomStr
-from .models import Tab
+from .models import Tab, Page, PageScreen
+from .models.elements import InteractableElement
 
 from collections.abc import Callable
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -56,7 +57,7 @@ class WebSocketBridge:
             h.logger.info(f"DISCONN / {h.address}")
 
         except Exception as e:
-            h.logger.error(f"Handler failure: {e}")
+            h.logger.exception(f"Handler failure: {e}", exc=e)
             await self.close(ws, 1011)
 
     async def close(self, ws, code: int = 1000):
@@ -86,12 +87,15 @@ class Handler:
         self.authAttempts: int = 3
         self.authLastAttempt: float = 0
 
-        self.selectedTab: Tab | None = None
-
         self.__endpoints: dict[str, Callable] = {
             "login": self.p_login,
+
             "tabs": self.p_tabs,
+            "getpage": self.p_getpage,
+            "interact": self.p_interact,
         }
+
+        self.__lastRender: PageScreen | None = None
 
     async def onConnect(self) -> None:
         await self.ws.accept()
@@ -131,15 +135,51 @@ class Handler:
         })
 
     #packet handlers-------------
-    async def p_tabs(self, p: dict):
-        if not self.authed: raise BridgeError("Unauthorized")
+    async def p_interact(self, p: dict):
+        interactionId: str = p["interaction"]
+        tabId: str = p["tab"]
+        value: str | None = p.get("value")
 
+        if self.__lastRender is None:
+            return await self.sendErrorPacket("No page rendered")
+
+        for el in self.__lastRender.walk():
+            if isinstance(el, InteractableElement) and el._hash == interactionId:
+                el.runInteraction(value)
+                return await self.p_getpage({"tabId": tabId})
+
+        await self.sendErrorPacket("Interaction not found")
+
+    async def p_getpage(self, p: dict):
+        if "tabId" not in p.keys(): raise BridgeError("Invalid packet structure")
+
+        tabId: str = p["tabId"]
+
+        for t in self.panel._tabs:
+            if t._id == tabId:
+                screen: PageScreen = PageScreen()
+                t.renderer.onRender(screen)
+
+                await self.sendPacket("getpage",
+                    content = screen._serialize()                      
+                )
+
+                for pushNotif in t.renderer.notifs:
+                    await self.sendPacket("toast",
+                        title = t.pl.myManifest().getDisplayName(),
+                        description = pushNotif.content
+                    )
+                t.renderer.notifs.clear()
+
+                self.__lastRender = screen
+                return
+
+    async def p_tabs(self, p: dict):
         await self.sendPacket("tabs",
             tabs = [
-                {"id": t._id, "name": t.label} for t in self.panel._tabs
+                {"id": t._id, "name": t.label, "plugin": t.pl.myManifest().getDisplayName()} for t in self.panel._tabs
             ]
         )
-
 
     async def p_login(self, p: dict):
         username: str = p["username"]
