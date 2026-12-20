@@ -202,6 +202,44 @@ class Input(InteractableElement):
 
             "classList": self.classList
         }
+    
+class Select(InteractableElement):
+    type = "select"
+
+    def __init__(self,
+        label: str,
+
+        # attrs
+        *attributes: TextColor | BackgroundColor | TextSize | TextStyle,
+
+        options: list[str] | None = None,
+        onSubmit: Callable | None = None,
+    ):
+        self.label: str = label
+        self.options: list[str] = options or []
+        self.classList: list[str] = [c.value for c in attributes]
+
+        self._hash: str = hashStr(f"{self.label}{options}{self.classList}{onSubmit}")
+        self._onSubmit: Callable | None = onSubmit
+
+    def runInteraction(self, value: str | None):
+        """Calls `onSubmit` with the submitted text."""
+        if self._onSubmit:
+            self._onSubmit(value)
+
+    def toComp(self):
+        return {
+            "type": self.type,
+
+            "label": self.label,
+            "options": self.options,
+            "onSubmit": self._hash if self._onSubmit else None,
+
+            "classList": self.classList
+        }
+
+
+
 
 
 

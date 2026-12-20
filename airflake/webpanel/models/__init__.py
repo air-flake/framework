@@ -8,6 +8,7 @@ from .elements import (
     Text,
     Button,
     Input,
+    Select,
 
     Card,
     GroupRow,
@@ -36,6 +37,7 @@ __all__ = [
     "Text",
     "Button",
     "Input",
+    "Select",
 
     "Card",
     "GroupRow",

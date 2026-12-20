@@ -29,6 +29,8 @@ import asyncio
 import uvicorn
 from dataclasses import dataclass, field
 
+from .builtin.overview import Overview
+
 @dataclass
 class WebPanelSettings:
     """
@@ -88,6 +90,10 @@ class WebPanel(Plugin):
                 WebSocketRoute("/ws", WebSocketBridge(self).handler)
             ],
             lifespan=self.lifespan
+        )
+
+        self.registerTab(
+            Tab(self, "Overview", Overview)
         )
 
     async def onReady(self) -> None:
