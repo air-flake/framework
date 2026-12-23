@@ -30,6 +30,7 @@ import uvicorn
 from dataclasses import dataclass, field
 
 from .builtin.overview import Overview
+from .builtin.plugins import Plugins
 
 @dataclass
 class WebPanelSettings:
@@ -68,7 +69,7 @@ class WebPanel(Plugin):
 
     def myManifest(self) -> Manifest:
         return Manifest("af.wcp").version(1, 0, 0) \
-            .displayName("Web Control Panel") \
+            .displayName("AirFlake Panel") \
 
     @asynccontextmanager
     async def lifespan(self, app):
@@ -87,14 +88,14 @@ class WebPanel(Plugin):
             debug = True,
             routes = [
                 Route("/", serve_panel),
-                WebSocketRoute("/ws", WebSocketBridge(self).handler)
+                WebSocketRoute("/ws", WebSocketBridge(self).handler),
             ],
             lifespan=self.lifespan
         )
 
-        self.registerTab(
-            Tab(self, "Overview", Overview)
-        )
+        if not self._tabs:
+            self.registerTab(Tab(self, "Overview", Overview))
+            self.registerTab(Tab(self, "Plugins", Plugins))        
 
     async def onReady(self) -> None:
         config = uvicorn.Config(self.app, self.config.host, self.config.port, log_config=None)
@@ -106,7 +107,6 @@ class WebPanel(Plugin):
         if hasattr(self, "server"):
             self.server.should_exit = True
             await self.serverTask
-
 
     #public api
     def registerTab(self, tab: Tab):
