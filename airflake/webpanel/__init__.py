@@ -22,7 +22,6 @@ from .models import (
 
 from contextlib import asynccontextmanager
 from starlette.applications import Starlette
-from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
 
 import asyncio
@@ -73,7 +72,7 @@ class WebPanel(Plugin):
 
     @asynccontextmanager
     async def lifespan(self, app):
-        self.logger.info(f"Started WCP on  {self.config.host}:{self.config.port}")
+        self.logger.info(f"Started WCP on {self.config.host}:{self.config.port}")
         yield
         self.logger.info("WCP exited")
 
@@ -85,7 +84,7 @@ class WebPanel(Plugin):
     async def onStart(self) -> None:
         # self.logger.info("started plugin")
         self.app: Starlette = Starlette(
-            debug = True,
+            # debug = True,
             routes = [
                 Route("/", serve_panel),
                 WebSocketRoute("/ws", WebSocketBridge(self).handler),
@@ -116,7 +115,12 @@ class WebPanel(Plugin):
         Args:
             tab: The tab to show.
         """
-        self._tabs.append(tab)
+        for i, t in enumerate(self._tabs):
+            if t.pl is tab.pl and t.label == tab.label:
+                self._tabs[i] = tab
+                break
+        else:
+            self._tabs.append(tab)
 
 
 __all__ = [
