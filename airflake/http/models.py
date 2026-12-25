@@ -1,8 +1,12 @@
-from typing import Callable, Any, Coroutine
+from typing import Callable, Any
+
+from starlette.routing import Route
 
 from ..validation import Requirement
 
-HandlerType = Callable | Coroutine[Any, Any, Any]
+HandlerType = Callable[..., Any] #sync or async function
+
+
 
 class FlakeRoute:
     def __init__(self, pathname: str | None = None, handler: HandlerType | None = None, methods: set[str] | None = None):
@@ -14,9 +18,10 @@ class FlakeRoute:
         self._afterHooks: set[HandlerType] = set()
 
         self.requirements: RouteRequirements | None = None
+        self.endpoint: Route | None = None
 
     def __str__(self):
-        return f"{self.pathname}@{self.handler}"
+        return f"FlakeRoute('{self.pathname}', handler={self.handler}, methods={self.methods})"
 
     def isValid(self):
         return \
@@ -71,3 +76,4 @@ class RouteRequirements:
                 isinstance(name, str) and isinstance(file, File)
                 for name, file in self.files.items()
             )
+

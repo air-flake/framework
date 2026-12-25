@@ -13,7 +13,12 @@ from ..plugins.manager import PluginManager
 from ..plugins import Plugin, Manifest, Dependency
 
 from .models import FlakeRoute, HandlerType
-from .decorator import EndpointDecorator
+from .decorator import EndpointDecorator, VALID_METHODS
+from .endpoint import EndpointHandler
+
+from .serializer import Reply, Error
+from .context import Context
+from .ext.device import Browser, Device
 
 SRC_DIR: str = "http"
 HTTP: EndpointDecorator
@@ -22,6 +27,9 @@ HTTP: EndpointDecorator
 class _HTTPServerSettings:
     host: str = "127.0.0.1"
     port: int = 5000
+    debug: bool = True
+
+    realIpHeader: str = ""
 
 class _HTTPServer(Plugin):
     def __init__(self, plugman: PluginManager) -> None:
@@ -33,6 +41,7 @@ class _HTTPServer(Plugin):
 
                         #handler: FlakeRoute
         self.routes: dict[HandlerType, FlakeRoute] = {}
+        self.starletteRoutes: list[Route] = []
 
     def myManifest(self) -> Manifest:
         return Manifest("af.http").version(1, 0, 0) \
@@ -106,17 +115,22 @@ class _HTTPServer(Plugin):
             for r in HTTP._routes.values():
                 if not r.isValid(): self.logger.warn(f"{str(r)} is not a reachable endpoint, since it is missing pathname, methods or handler")
 
-                self.logger.debug(f"SHOWING DETAILS FOR: {r.pathname}")
-                self.logger.debug(f"Methods={r.methods}")
-                self.logger.debug(f"Hooks={'{'}before={r._beforeHooks}, after={r._afterHooks}{'}'}")
+                self.logger.debug(f"Registering '{r.pathname}', route={str(r)}")
+                endpoint: Route = Route(
+                    path = str(r.pathname),
+                    methods = VALID_METHODS, #method checking is inside onRequest
+                    endpoint = EndpointHandler(r, self).onRequest
+                )
+
+                self.starletteRoutes.append(endpoint)
 
     def onReady(self) -> None:
         self.app: Starlette = Starlette(
-            routes = [],
+            routes = self.starletteRoutes,
             lifespan = self.lifespan
         )
 
-        config = uvicorn.Config(self.app, self.config.host, self.config.port, log_config=None)
+        config = uvicorn.Config(self.app, self.config.host, self.config.port, log_config=None, server_header=False)
         self.server: uvicorn.Server = uvicorn.Server(config)
         self.serverTask = asyncio.create_task(self.server.serve())
     
@@ -127,5 +141,9 @@ class _HTTPServer(Plugin):
 
 __all__ = [
     "HTTP",
-
+    "Reply",
+    "Error",
+    "Context",
+    "Browser",
+    "Device"
 ]

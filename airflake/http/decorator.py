@@ -18,13 +18,13 @@ VALID_METHODS = frozenset({"get", "query", "head", "post", "put", "delete", "opt
 
 class EndpointDecorator:    
     def __init__(self, fileloc: str, server: _HTTPServer) -> None:
-        self._fileloc: str = fileloc
+        self._fileloc: str = fileloc.replace(".py", "")
         self._server: _HTTPServer = server
 
         self._routes: dict[HandlerType, FlakeRoute] = {}
 
     def _pathname(self, func, name: str | None) -> str:
-        return f"{self._fileloc}/{name if name is not None else func.__name__}"
+        return f"/{self._fileloc}/{name if name is not None else func.__name__}"
 
     #CREATING ROUTES---------
     def _register(self, methods: set[str], name: str | None, *, merge: bool):
