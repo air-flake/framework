@@ -121,6 +121,7 @@ class _HTTPServer(Plugin):
     def _restoreHelperRoutes(self, relPath: str) -> None:
         """Python runs an imported module only once, so on a plugin restart its decorators don't run again."""
         for old in self._helperRoutes.get(relPath, []):
+            if old.handler is None: continue
             module = sys.modules.get(old.source["__name__"])
             if module is None or vars(module) is not old.source: continue #will be imported again
 
@@ -156,6 +157,7 @@ class _HTTPServer(Plugin):
 
     @asynccontextmanager
     async def lifespan(self, app):
+        self.logger.info(f"Started HTTP Server on {self.config.host}:{self.config.port}")
         yield
         if self.server.started: self.logger.info("HTTP Server stopped")
 
@@ -202,9 +204,7 @@ class _HTTPServer(Plugin):
         )
 
         config = uvicorn.Config(self.app, self.config.host, self.config.port, log_config=None, server_header=False)
-        self.server: uvicorn.Server = _UvicornServer(config, onStarted=lambda: self.logger.info(
-            f"Started HTTP Server on {self.config.host}:{self.config.port}"
-        ))
+        self.server: uvicorn.Server = uvicorn.Server(config)
         self.serverTask = asyncio.create_task(self._serve())
     
     async def onExit(self) -> None:
@@ -215,7 +215,9 @@ class _HTTPServer(Plugin):
         self.routes = {}
         self.starletteRoutes = []
 
-    async def handleError(self, req: StarRequest, err: HTTPException):
+    async def handleError(self, req: StarRequest, err: Exception):
+        if not isinstance(err, HTTPException): raise err
+
         ctx: Context = Context(self, req)
         ctx.logger = self.logger.group(f"{req.method}-{randomStr(32)}",
             metadata = {
