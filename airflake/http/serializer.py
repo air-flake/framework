@@ -59,8 +59,8 @@ class Reply:
             return elem
 
         root = dict_to_xml(tag, data)
-        content: str = etree.tostring(root, encoding="utf-8", pretty_print=True).decode("utf-8")
-        return Reply( PlainTextResponse(content=content) )
+        content: bytes = etree.tostring(root, encoding="utf-8", pretty_print=True)
+        return Reply( Response(content=content, media_type="application/xml") )
 
     @staticmethod
     def HTML(content: str) -> Reply:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import sys
 from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from . import _HTTPServer
@@ -32,29 +33,32 @@ class EndpointDecorator:
         if unknown:
             raise UnknownMethod(unknown)
 
+        source: dict[str, Any] = sys._getframe(2).f_globals #the module using @HTTP.GET, .POST, etc.
+
         def decorator(func: HandlerType) -> HandlerType:
             route = self._routes.get(func)
             if route is None:
-                self._routes[func] = FlakeRoute(
+                route = self._routes[func] = FlakeRoute(
                     pathname=self._pathname(func, name),
                     methods=set(methods),
                     handler=func,
                 )
+                route.source = source
                 return func
 
             if route.isValid() and not merge:
                 raise EndpointAlreadyExists(f"A valid endpoint already exists for '{str(route)}'", func)
-            if route.handler and route.pathname:
-                raise EndpointAlreadyExists(f"A valid endpoint already exists for '{str(route)}'", func)        
 
-            route.pathname = self._pathname(func, name)
+            #stacked decorators add methods to the same route, a route can't have two pathnames though
+            if route.pathname is None or name is not None:
+                pathname = self._pathname(func, name)
+                if route.pathname not in (None, pathname):
+                    raise EndpointAlreadyExists(f"Can't also register '{pathname}', a valid endpoint already exists for '{str(route)}'", func)
+                route.pathname = pathname
+
             route.handler = func
-            if route.methods is None:
-                route.methods = methods
-                return func
-
-            for m in methods:
-                route.methods.add(m)
+            route.source = source
+            route.methods = (route.methods or set()) | methods
 
             return func
         return decorator

@@ -4,8 +4,10 @@ if TYPE_CHECKING:
     from . import _HTTPServer
 
 from starlette.requests import Request as StarRequest
-from starlette.responses import ( Response as StarResponse )
+from starlette.responses import ( Response as StarResponse, JSONResponse )
+from starlette.exceptions import HTTPException
 import inspect
+import re
 
 from .. import __version__
 from ..validation import (
@@ -22,10 +24,14 @@ from .context import Context
 from .coercion import coerceBody, coerceFields, coerceText
 from .exceptions import FailedRequirements
 from .ext.util import randomStr
+from .limits import limitBody
 
-SUPPORTED_DATA_TYPES = str | int | float | dict | None
+SUPPORTED_DATA_TYPES = str | int | float | dict | list | None
 STATUS_CODES: list[int] = list(STATUS_CODES_DICT.keys())
-HandlerResponse = StarResponse | Reply | Error | tuple[Reply | SUPPORTED_DATA_TYPES, int] | SUPPORTED_DATA_TYPES
+HandlerResponse = StarResponse | Reply | Error | tuple[StarResponse | Reply | SUPPORTED_DATA_TYPES, int] | SUPPORTED_DATA_TYPES
+
+BODILESS_STATUS_CODES = (204, 304) #HTTP forbids sending a body with these
+CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 RequirementField = Literal["body", "query", "params", "headers", "cookies"]
 
@@ -41,6 +47,8 @@ class EndpointHandler:
         self.handler: HandlerType = route.handler
 
     async def onRequest(self, req: StarRequest) -> StarResponse:
+        req = limitBody(req, self.server.config.maxBodySize)
+
         #create context
         ctx: Context = Context(
             self.server,
@@ -64,6 +72,13 @@ class EndpointHandler:
             res = self.sendGenericError(422, ctx, details={
                 err.field: details
             })
+        except Error as err:
+            res = err.toReply()()
+            self.logRequest(ctx, req, res)
+
+        except HTTPException as err:
+            res = self.httpExceptionReply(err)
+            self.logRequest(ctx, req, res)
 
         except Exception as err:
             ctx.logger.exception(str(err), exc=err)
@@ -101,39 +116,60 @@ class EndpointHandler:
 
         #send response
 
-        if res is None: res = Reply.PlainText("").SetStatus(204)()
-        else: res = self.createReply(res)
+        res = self.createReply((None, 204) if res is None else res)
 
         self.logRequest(ctx, req, res)
         return res    
 
     @staticmethod
     def logRequest(ctx: Context, req: StarRequest, res: StarResponse) -> None:
-        msg: str = f"{req.method.upper()} ({res.status_code}) -> {ctx.url.path}"
-        
+        #escape control characters, so a request can't write terminal codes into the logs
+        path: str = CONTROL_CHARS.sub(lambda m: f"\\x{ord(m[0]):02x}", ctx.url.path)
+        msg: str = f"{req.method.upper()} ({res.status_code}) -> {path}"
+
         if isServerError(res.status_code): ctx.logger.error(msg)
-        if isClientError(res.status_code): ctx.logger.warn(msg)
+        elif isClientError(res.status_code): ctx.logger.warn(msg)
         else: ctx.logger.info(msg)
 
     def createReply(self, res: HandlerResponse) -> StarResponse:
-        if isinstance(res, StarResponse): return res
-        if isinstance(res, Reply): return res()
-        if isinstance(res, Error): return res.toReply()()
+        status: int | None = None
         if isinstance(res, tuple):
-            reply, status = res
-            # if not isinstance(status, int): raise TypeError("Status code is not an integer")
+            res, status = res
             if status not in STATUS_CODES: raise ValueError("Status code is not valid")
+            if not isinstance(res, (StarResponse, Reply, Error, str, int, float, dict, list, type(None))):
+                raise TypeError("Reply content type is not supported")
 
-            if not isinstance(reply, (Reply, str, int, dict)): raise TypeError("Reply content type is not supported")
-            if isinstance(reply, Reply):
-                return reply.SetStatus(status)()
-            elif isinstance(reply, dict):
-                return Reply.JSON(**reply).SetStatus(status)()
-            return Reply.PlainText(str(reply)).SetStatus(status)()
-        if isinstance(res, dict):
-            return Reply.JSON(**res)()
-        
-        return Reply.PlainText(str(res))()
+        reply: StarResponse
+        if isinstance(res, StarResponse): reply = res
+        elif isinstance(res, Reply): reply = res()
+        elif isinstance(res, Error): reply = res.toReply()()
+        elif isinstance(res, (dict, list)): reply = JSONResponse(res)
+        else: reply = Reply.PlainText("" if res is None else str(res))()
+
+        if status is not None: reply.status_code = status
+        if reply.status_code in BODILESS_STATUS_CODES: return self.dropBody(reply)
+        return reply
+
+    @staticmethod
+    def dropBody(res: StarResponse) -> StarResponse:
+        """Returns the same response without a body, keeping its other headers and cookies."""
+        empty = StarResponse(status_code=res.status_code, background=res.background)
+        empty.raw_headers = [
+            (key, value) for key, value in res.raw_headers
+            if key.lower() not in (b"content-length", b"content-type")
+        ]
+        return empty
+
+    @staticmethod
+    def httpExceptionReply(err: HTTPException) -> StarResponse:
+        res: StarResponse = Reply.JSON(
+            error = err.detail or getMessage(err.status_code),
+            details = {}
+        ).SetStatus(err.status_code)()
+
+        res.headers.update(err.headers or {}) #e.g. Allow for 405
+        if res.status_code in BODILESS_STATUS_CODES: return EndpointHandler.dropBody(res)
+        return res
 
     async def parseArguments(self, ctx: Context, req: StarRequest) -> None:
         """Fills ctx with the request data, coerced and validated against the route's requirements."""
@@ -215,9 +251,12 @@ class EndpointHandler:
         except Error as errReply:
             return errReply
 
+        except HTTPException as err:
+            return self.httpExceptionReply(err)
+
         except Exception as err:
             ctx.logger.exception(f"Failed to run {phase} for {str(self.route)}", exc=err)
-            return self.send500Error(err, ctx)
+            return self.send500Error(err, ctx, log=False) #processRequest logs the response
 
     def send500Error(self, exc: Exception, ctx: Context, log: bool = True) -> StarResponse:
         res: StarResponse = Reply.JSON(

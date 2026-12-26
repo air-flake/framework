@@ -13,11 +13,13 @@ class FlakeRoute:
         self.methods: set[str] | None = methods
         self.handler: HandlerType | None = handler
 
-        self._beforeHooks: set[HandlerType] = set()
-        self._afterHooks: set[HandlerType] = set()
+        #lists, so hooks run in the order they were registered
+        self._beforeHooks: list[HandlerType] = []
+        self._afterHooks: list[HandlerType] = []
 
         self.requirements: RouteRequirements | None = None
         self.endpoint: Route | None = None
+        self.source: dict[str, Any] = {} #globals of the module that registered the route
 
     def __str__(self):
         return f"FlakeRoute('{self.pathname}', handler={self.handler}, methods={self.methods})"
@@ -29,10 +31,12 @@ class FlakeRoute:
                 and len(self.methods) > 0 \
                 and self.handler
 
-    def hookBefore(self, fn: HandlerType) -> None: self._beforeHooks.add(fn)
+    def hookBefore(self, fn: HandlerType) -> None:
+        if fn not in self._beforeHooks: self._beforeHooks.append(fn)
     def unhookBefore(self, fn: HandlerType) -> None: self._beforeHooks.remove(fn)
 
-    def hookAfter(self, fn: HandlerType) -> None: self._afterHooks.add(fn)
+    def hookAfter(self, fn: HandlerType) -> None:
+        if fn not in self._afterHooks: self._afterHooks.append(fn)
     def unhookAfter(self, fn: HandlerType) -> None: self._afterHooks.remove(fn)
 
 class File:

@@ -14,7 +14,7 @@ authors = [
 requires-python = ">=3.11.5"
 
 dependencies = [
-    "pytest",
+    "uvicorn",
     "starlette",
     "lxml"
 ]
@@ -37,6 +37,9 @@ include = ["airflake*", "flake_cli*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "airflake.__version__"}
+
+[project.optional-dependencies]
+dev = ["pytest"]
 
 [project.scripts]
 af = "flake_cli.cli:main"
