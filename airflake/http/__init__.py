@@ -7,18 +7,22 @@ import importlib.util
 from contextlib import asynccontextmanager
 from starlette.applications import Starlette
 from starlette.routing import Route, WebSocketRoute
+from starlette.requests import Request as StarRequest
+from starlette.exceptions import HTTPException
+
 from dataclasses import dataclass
 
 from ..plugins.manager import PluginManager
 from ..plugins import Plugin, Manifest, Dependency
 
 from .models import FlakeRoute, HandlerType
-from .decorator import EndpointDecorator, VALID_METHODS
+from .decorator import EndpointDecorator
 from .endpoint import EndpointHandler
 
-from .serializer import Reply, Error
+from .serializer import Reply, Error, getMessage
 from .context import Context
 from .ext.device import Browser, Device
+from .ext.util import randomStr
 
 SRC_DIR: str = "http"
 HTTP: EndpointDecorator
@@ -118,7 +122,7 @@ class _HTTPServer(Plugin):
                 self.logger.debug(f"Registering '{r.pathname}', route={str(r)}")
                 endpoint: Route = Route(
                     path = str(r.pathname),
-                    methods = VALID_METHODS, #method checking is inside onRequest
+                    methods = r.methods, #method checking is inside onRequest
                     endpoint = EndpointHandler(r, self).onRequest
                 )
 
@@ -127,7 +131,10 @@ class _HTTPServer(Plugin):
     def onReady(self) -> None:
         self.app: Starlette = Starlette(
             routes = self.starletteRoutes,
-            lifespan = self.lifespan
+            lifespan = self.lifespan,
+            exception_handlers={
+                HTTPException: self.handleError
+            }
         )
 
         config = uvicorn.Config(self.app, self.config.host, self.config.port, log_config=None, server_header=False)
@@ -138,6 +145,25 @@ class _HTTPServer(Plugin):
         if hasattr(self, "server"):
             self.server.should_exit = True
             await self.serverTask
+
+        self.routes = {}
+        self.starletteRoutes = []
+
+    async def handleError(self, req: StarRequest, err: HTTPException):
+        ctx: Context = Context(self, req)
+        ctx.logger = self.logger.group(f"{req.method}-{randomStr(32)}",
+            metadata = {
+                "url": str(ctx.url),
+                "client": ctx.client.toDict(),
+            })
+
+        res = Reply.JSON(error=getMessage(err.status_code), details={}).SetStatus(err.status_code)()
+
+        ctx.logger.exception(str(err), exc=err)
+        EndpointHandler.logRequest( ctx, req, res )
+
+        EndpointHandler.setServerBrand(res)
+        return res
 
 __all__ = [
     "HTTP",

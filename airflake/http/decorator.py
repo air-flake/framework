@@ -89,8 +89,8 @@ class EndpointDecorator:
 
     #REQUIREMENTS------------------
     def Require(self,
-        params: dict[str, type | Requirement] | type | Requirement | None = None,
-        query: dict[str, type | Requirement] | type | Requirement | None = None,
+        params: dict[str, type | Requirement] | Requirement | None = None,
+        query: dict[str, type[str] | Requirement] | Requirement | None = None,
         headers: dict[str, type | Requirement] | type | Requirement | None = None,
         body: dict[str, type | Requirement] | type | Requirement | None = None,
         cookies: dict[str, type | Requirement] | type | Requirement | None = None,
@@ -98,7 +98,7 @@ class EndpointDecorator:
     ):
         def decorator(func: HandlerType) -> HandlerType:
             reqs: RouteRequirements = RouteRequirements( params, query, headers, body, cookies, files )
-            if not reqs.isValid(): raise TypeError(f"Type check for requirements failed")
+            # if not reqs.isValid(): raise TypeError(f"Type check for requirements failed")
 
             route: FlakeRoute | None = self._routes.get(func)
             if route is None:

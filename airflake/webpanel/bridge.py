@@ -76,7 +76,7 @@ class Handler:
         self.address: str = f"{host}:{port}"
         self.host: str = f"{host}"
 
-        self.logger: LogGroup = self.panel.logger.group(f"af.panel.wsb-{randomStr(12)}", metadata={
+        self.logger: LogGroup = self.panel.logger.group(f"bconn-{randomStr(12)}", metadata={
             "client": {
                 "ip": self.host,
                 "port": port,

@@ -1,4 +1,5 @@
-from typing import Any, Iterable
+from typing import Any, Iterable, Literal
+from ..validation import ValidationResult
 
 
 def _name(obj: Any) -> str:
@@ -27,3 +28,10 @@ class PrematureHookRegister(HTTPError):
         self.handler = handler
         self.hook = hook
         super().__init__(f"Cannot attach hook '{_name(hook)}' to '{_name(handler)}': '{_name(handler)}' is not registered as an endpoint yet (register the endpoint before attaching hooks)" )
+
+class FailedRequirements(HTTPError):
+    def __init__(self, field: Literal['body', 'query', 'params', 'headers', 'cookies'], result: ValidationResult):
+        self.field = field
+        self.result = result
+
+        super().__init__(f"Validation of endpoint requirements failed")

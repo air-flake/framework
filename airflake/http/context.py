@@ -51,6 +51,7 @@ class Context:
     ):  
         #attrs
         self.logger: LogGroup
+        self.request: Request = request
 
         #request info    
         self.client: Client = Client(server, request)
@@ -60,8 +61,8 @@ class Context:
         #request content
         self.params: dict[str, Any] = {}
         self.query: dict[str, Any] = {}
-        self.headers: dict[str, str] = {}
-        self.cookies: dict[str, str] = {}
+        self.headers: dict[str, Any] = {}
+        self.cookies: dict[str, Any] = {}
         self.body: Any = None
         self.files: list[UploadFile] | None = None
 

@@ -2,10 +2,9 @@ from typing import Callable, Any
 
 from starlette.routing import Route
 
-from ..validation import Requirement
+from ..validation import Requirement, TypeOf, Nested, coerce_requirement
 
-HandlerType = Callable[..., Any] #sync or async function
-
+HandlerType = Callable[..., Any]
 
 
 class FlakeRoute:
@@ -52,28 +51,14 @@ class RouteRequirements:
         cookies: RequirementType = None,
         files: dict[str, File] | None = None
     ):
-        self.params = params or {}
-        self.query = query or {}
-        self.headers = headers or {}
-        self.body = body or {}
-        self.cookies = cookies or {}
-        self.files = files or {}
+        self.params: Requirement | None = self.convertArg(params)
+        self.query: Requirement | None = self.convertArg(query)
+        self.headers: Requirement | None = self.convertArg(headers)
+        self.body: Requirement | None = self.convertArg(body)
+        self.cookies: Requirement | None = self.convertArg(cookies)
 
-    @staticmethod
-    def _isValidSpec(spec: Any) -> bool:
-        if isinstance(spec, dict):
-            return all(
-                isinstance(key, str) and isinstance(value, (type, Requirement))
-                for key, value in spec.items()
-            )
-        return isinstance(spec, (type, Requirement))
+        self.files: dict[str, File] = files or {}
 
-    def isValid(self) -> bool:
-        specs = (self.params, self.query, self.headers, self.body, self.cookies)
-        return all(self._isValidSpec(spec) for spec in specs) \
-            and isinstance(self.files, dict) \
-            and all(
-                isinstance(name, str) and isinstance(file, File)
-                for name, file in self.files.items()
-            )
-
+    def convertArg(self, arg: RequirementType) -> Requirement | None:
+        if arg is None: return None
+        return coerce_requirement(arg)
